@@ -32,7 +32,8 @@ are found again over the first hour or two, without a notification for each.
   car stopping dead, the family gets an ordinary "check on them" notification
   instead of an alarm. Without such fixes the alarm goes out as before.
 - A parked Android phone with Battery Saver on has four hours, not 100
-  minutes, before the family hears it stopped reporting.
+  minutes, before the family hears it stopped reporting, unless its battery
+  was already low.
 
 ### Fixed
 

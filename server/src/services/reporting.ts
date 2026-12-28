@@ -151,7 +151,17 @@ export const PARKED_ANDROID_OFFLINE_MS = 100 * 60 * 1000
  */
 export const SAVER_ANDROID_OFFLINE_MS = 4 * 60 * 60 * 1000
 
-const savingPower = sql`coalesce(${userPresence.health}->>'lowPowerMode' = 'true', false)`
+/** Low enough to have run out inside the longer wait. */
+const LOW_ENOUGH_TO_DIE = DEFAULTS.lowBatteryThreshold
+
+// A phone running out turns Battery Saver on by itself, and that one has died.
+const savingPower = sql`(
+  coalesce(${userPresence.health}->>'lowPowerMode' = 'true', false)
+  and not (
+    coalesce(${userPresence.batteryLevel}, 1) <= ${LOW_ENOUGH_TO_DIE}
+    and coalesce(${userPresence.isCharging}, false) = false
+  )
+)`
 
 /**
  * Every phone the account is signed in on runs Android. An iPhone among

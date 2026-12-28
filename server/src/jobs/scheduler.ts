@@ -884,6 +884,8 @@ export async function askToUpdate(db: Database): Promise<number> {
  * waits for the next one instead.
  */
 const TRIPS_BUDGET_MS = 10_000
+/** Where a tick that ran out of time left off, so the accounts after it are not always last. */
+let tripsResumeAfter: string | null = null
 
 /** Only people who have moved recently are worth scanning. */
 async function detectRecentTrips(db: Database): Promise<number> {
@@ -891,7 +893,8 @@ async function detectRecentTrips(db: Database): Promise<number> {
   const stopAt = Date.now() + TRIPS_BUDGET_MS
   const PAGE = 200
   let detected = 0
-  let cursor: string | null = null
+  let cursor: string | null = tripsResumeAfter
+  tripsResumeAfter = null
 
   for (;;) {
     const active: { userId: string }[] = await db
@@ -908,7 +911,6 @@ async function detectRecentTrips(db: Database): Promise<number> {
       .limit(PAGE)
 
     for (const row of active) {
-      if (Date.now() > stopAt) return detected
       // Per-user advisory lock. Two replicas ticking together must not both
       // sessionise the same breadcrumbs into duplicate trips.
       const pending: PendingBroadcast[] = []
@@ -923,6 +925,10 @@ async function detectRecentTrips(db: Database): Promise<number> {
       // rollback after publishing would tell the family about a journey the
       // database never kept.
       for (const frame of pending) await broadcastEvent(frame.circleId, frame.event)
+      if (Date.now() > stopAt) {
+        tripsResumeAfter = row.userId
+        return detected
+      }
     }
 
     if (active.length < PAGE) break

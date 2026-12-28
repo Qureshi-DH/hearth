@@ -55,6 +55,8 @@ const MAX_POINTS_PER_PASS = 5000
  */
 const MAX_LOOKBACK_POINTS = 60_000
 
+const MAX_FRAMES_PER_PASS = 20
+
 /** Faster than an airliner on average. The fixes jumped, the person did not. */
 const MAX_AVERAGE_MPS = 300
 
@@ -271,37 +273,30 @@ export async function detectTripsForUser(
   // limit. Counted inside it, a phone that had been on Live filled the page
   // with fixes already judged, the watermark never moved, and the account's
   // trips stopped for good.
-  let scanFrom = await scanFloor(db, userId, since, now)
+  const lateFloor = await scanFloor(db, userId, since, now)
+  let scanFrom = lateFloor
   let behind = await unfiledBetween(db, userId, scanFrom, since)
+  let lateRows: Candidate[] = []
   if (behind > MAX_LOOKBACK_POINTS) {
-    scanFrom = since
-    behind = 0
+    // Too much to read again in one go. A drive uploaded late starts at the
+    // floor, so a page from there still finds it, and the ordinary lookback is
+    // kept if that alone fits.
+    lateRows = await unfiledPage(db, userId, lateFloor, since, MAX_POINTS_PER_PASS)
+    scanFrom = new Date(Math.max(lateFloor.getTime(), since.getTime() - BACKFILL_LOOKBACK_MS))
+    behind = await unfiledBetween(db, userId, scanFrom, since)
+    if (behind > MAX_LOOKBACK_POINTS) {
+      scanFrom = since
+      behind = 0
+    }
+    const from = scanFrom
+    lateRows = lateRows.filter((row) => row.recordedAt <= from)
   }
   const pageSize = MAX_POINTS_PER_PASS + behind
-
-  const rows = await db
-    .select(candidateColumns)
-    .from(locationPoints)
-    .where(
-      and(
-        eq(locationPoints.userId, userId),
-        gt(locationPoints.recordedAt, scanFrom),
-        lt(locationPoints.recordedAt, settleBefore),
-        isNull(locationPoints.tripId),
-        notHeartbeat(),
-        notCoarse(),
-      ),
-    )
-    .orderBy(asc(locationPoints.recordedAt))
-    .limit(pageSize)
-
-  if (rows.length === 0) return 0
+  const rows = await unfiledPage(db, userId, scanFrom, settleBefore, pageSize)
+  if (rows.length === 0 && lateRows.length === 0) return 0
 
   // A full page was cut wherever the limit fell, so its newest fixes say
-  // nothing about whether the device then went quiet. Close every segment in
-  // it regardless: a run longer than one page would otherwise never close, the
-  // watermark would never move, and this user's trips would stop for good. The
-  // continuation joins the same trip on the next pass.
+  // nothing about whether the device then went quiet.
   const truncated = rows.length === pageSize
 
   // Silence between two fixes is a stop only if the phone was where it had
@@ -314,7 +309,7 @@ export async function detectTripsForUser(
   // journey's fixes inside it, which this pass does not read because they
   // are already filed, is not a silence at all.
   const places = await placesVisibleTo(db, userId)
-  const filed = await filedIntervals(db, userId, scanFrom, settleBefore)
+  const filed = await filedIntervals(db, userId, lateFloor, settleBefore)
   const bridges: Bridges = (from, to, movingBefore) => {
     if (!movingBefore) return false
     const ms = to.recordedAt.getTime() - from.recordedAt.getTime()
@@ -342,6 +337,24 @@ export async function detectTripsForUser(
     return origin != null && destination != null && origin !== destination
   }
 
+  // However short the silence, fixes either side of a journey already filed
+  // are not one journey. A page cut can file the start of a drive, and the
+  // parked fix before it and the rest of the drive would otherwise be read as
+  // a second one over the top.
+  const interrupted = (from: Candidate, to: Candidate) =>
+    (filed.get(from.deviceId) ?? []).some(
+      ([start, end]) => start >= from.recordedAt.getTime() && end <= to.recordedAt.getTime(),
+    )
+  const segment = (points: Candidate[]) =>
+    segmentByStops(
+      withoutJumps(points),
+      gapMs,
+      DEFAULTS.tripStopRadiusMeters,
+      bridges,
+      departs,
+      interrupted,
+    )
+
   let audience: Promise<Audience> | null = null
   const pass: Pass = {
     bridges,
@@ -362,13 +375,29 @@ export async function detectTripsForUser(
     if (!open.from || start < open.from) open.from = start
   }
 
+  // The late page moves no watermark. It is behind it already, and a drive cut
+  // by its end is joined up from there on the next pass.
+  for (const [deviceId, points] of groupByDevice(lateRows)) {
+    for (const run of segment(points)) {
+      if ((await persistSegment(db, pass, deviceId, run.points)) === "filed") created += 1
+    }
+  }
+
+  const pageEnd = rows[rows.length - 1]?.recordedAt.getTime() ?? 0
   for (const [deviceId, points] of groupByDevice(rows)) {
-    const runs = segmentByStops(points, gapMs, DEFAULTS.tripStopRadiusMeters, bridges, departs)
+    const runs = segment(points)
     const last = runs[runs.length - 1]!
+    // The run a page cuts through is left whole for the next one, unless that
+    // page would start with it and be cut again. That one is closed here, or
+    // the watermark would never move and this account's trips would stop for
+    // good. Its continuation joins the same trip on the next pass.
+    const startsPage = last.points[0]!.recordedAt.getTime() - since.getTime() <= 1000
+    const quietInPage =
+      pageEnd - last.points[last.points.length - 1]!.recordedAt.getTime() > MAX_BRIDGED_SILENCE_MS
     const lastIsClosed =
-      truncated ||
       last.closedByStop ||
-      (await hasGoneQuiet(db, userId, deviceId, last.points, gapMs, now, bridges))
+      (truncated && (startsPage || quietInPage)) ||
+      (!truncated && (await hasGoneQuiet(db, userId, deviceId, last.points, gapMs, now, bridges)))
     const closed = lastIsClosed ? runs : runs.slice(0, -1)
 
     for (const run of closed) {
@@ -391,8 +420,8 @@ export async function detectTripsForUser(
   // full next pass, so the watermark stops just before it.
   const watermark = open.from
     ? new Date(open.from.getTime() - 1)
-    : rows[rows.length - 1]!.recordedAt
-  if (watermark > since) await advanceWatermark(db, userId, watermark)
+    : rows[rows.length - 1]?.recordedAt
+  if (watermark && watermark > since) await advanceWatermark(db, userId, watermark)
 
   if (deferred) deferred.push(...pass.broadcasts)
   else for (const pending of pass.broadcasts) await broadcastEvent(pending.circleId, pending.event)
@@ -431,6 +460,51 @@ async function scanFloor(db: Database, userId: string, since: Date, now: Date): 
   if (!late) return floor
   // The scan's lower bound is exclusive, so step back off the fix itself.
   return new Date(late.recordedAt.getTime() - 1)
+}
+
+/** The oldest fixes in a window that belong to no trip yet. */
+function unfiledPage(
+  db: Database,
+  userId: string,
+  after: Date,
+  before: Date,
+  limit: number,
+): Promise<Candidate[]> {
+  return db
+    .select(candidateColumns)
+    .from(locationPoints)
+    .where(
+      and(
+        eq(locationPoints.userId, userId),
+        gt(locationPoints.recordedAt, after),
+        lt(locationPoints.recordedAt, before),
+        isNull(locationPoints.tripId),
+        notHeartbeat(),
+        notCoarse(),
+      ),
+    )
+    .orderBy(asc(locationPoints.recordedAt))
+    .limit(limit)
+}
+
+/**
+ * Leaves out a fix that jumped somewhere no vehicle could have got to and
+ * straight back, which would put hundreds of kilometres on a real drive.
+ */
+function withoutJumps(points: Candidate[]): Candidate[] {
+  const tooFar = (a: Candidate, b: Candidate) => {
+    const seconds = Math.max(1, Math.abs(b.recordedAt.getTime() - a.recordedAt.getTime()) / 1000)
+    const metres = haversineMeters(a, b) - (a.accuracyMeters ?? 0) - (b.accuracyMeters ?? 0)
+    return metres / seconds > MAX_AVERAGE_MPS
+  }
+  const kept: Candidate[] = []
+  points.forEach((point, i) => {
+    const before = kept[kept.length - 1]
+    const after = points[i + 1]
+    if (before && after && tooFar(before, point) && tooFar(point, after)) return
+    kept.push(point)
+  })
+  return kept
 }
 
 /** Fixes a pass would read again from behind the watermark, counted no further than it matters. */
@@ -497,6 +571,8 @@ export function segmentByStops(
    * reported through hands its last fix to the journey that leaves it.
    */
   departs: Departs = () => false,
+  /** Whether a journey already filed lies between two fixes, which ends the run however close they are. */
+  interrupted: (from: Candidate, to: Candidate) => boolean = () => false,
 ): Run[] {
   const runs: Run[] = []
   let current: Candidate[] = []
@@ -505,7 +581,10 @@ export function segmentByStops(
   while (i < points.length) {
     const point = points[i]!
     const previous = current[current.length - 1]
-    if (previous && point.recordedAt.getTime() - previous.recordedAt.getTime() > gapMs) {
+    if (previous && interrupted(previous, point)) {
+      runs.push({ points: current, closedByStop: true })
+      current = []
+    } else if (previous && point.recordedAt.getTime() - previous.recordedAt.getTime() > gapMs) {
       // Silence ends a journey unless the fix after it shows the phone kept
       // travelling through it, which is the caller's call to make.
       const prior = current[current.length - 2]
@@ -799,6 +878,9 @@ async function lastTrippedPoints(
         eq(locationPoints.userId, userId),
         deviceMatches(deviceId),
         lt(locationPoints.recordedAt, before),
+        // Nothing further off is ever joined, and the index has no trip in it,
+        // so an open end walks weeks of unfiled fixes to learn that.
+        gte(locationPoints.recordedAt, new Date(before.getTime() - MAX_BRIDGED_SILENCE_MS)),
         isNotNull(locationPoints.tripId),
       ),
     )
@@ -829,6 +911,7 @@ async function firstTrippedPoint(
         eq(locationPoints.userId, userId),
         deviceMatches(deviceId),
         gt(locationPoints.recordedAt, after),
+        lte(locationPoints.recordedAt, new Date(after.getTime() + MAX_BRIDGED_SILENCE_MS)),
         isNotNull(locationPoints.tripId),
       ),
     )
@@ -986,7 +1069,7 @@ async function announceTrip(db: Database, pass: Pass, columns: TripColumns): Pro
       notify,
     })
     // A backlog can hold hundreds, and an open app has no use for a frame each.
-    if (fresh) pass.broadcasts.push({ circleId, event })
+    if (pass.broadcasts.length < MAX_FRAMES_PER_PASS) pass.broadcasts.push({ circleId, event })
   }
 }
 
