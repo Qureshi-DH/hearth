@@ -11,7 +11,13 @@ import { ThemeProvider } from "../theme/context"
 const mockResolveMutate = jest.fn()
 const mockRaiseMutate = jest.fn()
 const mockReportNow = jest.fn()
-let mockActive: Array<{ id: string; user: { id: string }; startedAt: string; note: null }> = []
+let mockActive: Array<{
+  id: string
+  user: { id: string }
+  startedAt: string
+  note: null
+  reason?: string
+}> = []
 
 const MINE = { id: "alert-1", user: { id: "me" }, startedAt: new Date().toISOString(), note: null }
 
@@ -131,6 +137,14 @@ describe("SosScreen", () => {
 
     expect(mockResolveMutate).toHaveBeenCalledWith("alert-1")
     expect(navigation.goBack).toHaveBeenCalled()
+  })
+
+  it("keeps the button to press while only the phone's own crash alert is open", async () => {
+    mockActive = [{ ...MINE, reason: "incident" }]
+    const { getByText } = await renderScreen()
+    expect(getByText("sos:holdToSend")).toBeTruthy()
+    expect(getByText(/crashSent/)).toBeTruthy()
+    expect(getByText(/sos:resolve/)).toBeTruthy()
   })
 
   describe("raising it", () => {

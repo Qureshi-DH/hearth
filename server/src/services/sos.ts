@@ -48,6 +48,12 @@ export const SOS_LIVE_FOR_MS = 30 * 60 * 1000
 const INCIDENT_STANDS_FOR_MS = 30 * 60 * 1000
 
 /**
+ * An SOS open this long is one somebody forgot to close. It no longer answers
+ * for a new one, which would otherwise reach nobody.
+ */
+const SOS_STANDS_FOR_MS = 12 * 60 * 60 * 1000
+
+/**
  * Fresh alarms per person in ten minutes. A press on an alert that is already
  * open raises nothing and is never counted, so this only meets somebody who
  * raised, resolved and raised again five times over, which is a game rather
@@ -135,9 +141,11 @@ function raiseOnce(
     // pressing SOS over it is news, so it gives way to a fresh alert that
     // rings everyone. Left to answer for the press, a false alarm nobody
     // closed kept a real SOS from reaching anybody.
-    const givesWay = (row: SosAlertRow) =>
-      row.reason === "incident" &&
-      (input.reason === "sos" || Date.now() - row.startedAt.getTime() > INCIDENT_STANDS_FOR_MS)
+    const givesWay = (row: SosAlertRow) => {
+      const age = Date.now() - row.startedAt.getTime()
+      if (row.reason === "sos") return age > SOS_STANDS_FOR_MS
+      return input.reason === "sos" || age > INCIDENT_STANDS_FOR_MS
+    }
     const open = found.filter((row) => !givesWay(row))
     const replaced = found.filter(givesWay)
     if (replaced.length > 0) {
@@ -177,6 +185,8 @@ function raiseOnce(
         .where(
           and(
             eq(sosAlerts.userId, input.userId),
+            // The phone's own guesses never use up the person's presses.
+            eq(sosAlerts.reason, input.reason),
             gt(sosAlerts.startedAt, sql`now() - interval '10 minutes'`),
           ),
         )

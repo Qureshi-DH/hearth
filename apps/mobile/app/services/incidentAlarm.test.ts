@@ -540,7 +540,13 @@ describe("somebody who walks away", () => {
   it("is not somebody to alert the family about", async () => {
     await raiseIncident(impact(START))
     noteIncidentFix(step(6_000, 0, 0))
-    noteIncidentFix(step(45_000, NORTH_50_M, 1.4))
+    for (const [at, share] of [
+      [20_000, 0.4],
+      [30_000, 0.8],
+      [50_000, 1.3],
+    ] as const) {
+      noteIncidentFix(step(at, NORTH_50_M * share, 1.4))
+    }
     await settle()
     expect(useIncidentStore.getState().pending).toBeNull()
   })
@@ -553,6 +559,36 @@ describe("somebody who walks away", () => {
     noteIncidentFix(step(30_000, NORTH_50_M, 0))
     await settle()
     expect(useIncidentStore.getState().pending).not.toBeNull()
+  })
+})
+
+describe("one stray fix from a phone lying still", () => {
+  it("does not call the alert off", async () => {
+    await raiseIncident(impact(START))
+    const at = (ms: number, north: number, speedMps: number, accuracyMeters: number) =>
+      noteIncidentFix({
+        recordedAt: new Date(START + ms).toISOString(),
+        lat: 51.45 + north,
+        lon: -2.58,
+        speedMps,
+        accuracyMeters,
+      })
+    for (let i = 1; i <= 7; i += 1) at(5_000 * i + 1_000, 0, 0, 8)
+    at(41_000, 0.00037, 0.8, 18)
+    at(46_000, 0.0001, 0.9, 18)
+    at(51_000, 0.0008, 1.2, 18)
+    await settle()
+    expect(useIncidentStore.getState().pending).not.toBeNull()
+  })
+})
+
+describe('"Alert my circle now"', () => {
+  it("goes out as the person's own SOS, not as the phone's guess", async () => {
+    mockCircles.mockResolvedValue([circle("a", true)])
+    await raiseIncident(impact())
+    await escalateIncident()
+    await settle()
+    expect(mockRaiseSos).toHaveBeenCalledWith("a", null, "sos")
   })
 })
 

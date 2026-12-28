@@ -11,8 +11,16 @@ export interface PendingIncident {
   detectedAt: number
   peakDeltaG: number
   corroborations: number
-  /** The first fix after the jolt, which walking away is measured from. */
-  origin?: { lat: number; lon: number } | null
+  /** The person pressed "Alert my circle now", rather than the countdown running out. */
+  asked?: boolean
+  /** The first sharp fix after the jolt, and how steadily the phone has walked off from it. */
+  origin?: {
+    lat: number
+    lon: number
+    accuracy: number
+    meters: number
+    steps: number
+  } | null
   /** When its notification last made a sound. */
   soundedAt?: number | null
   /** The account signed in when it happened. Another one signed in since does not raise it. */
@@ -66,6 +74,7 @@ export const useIncidentStore = create<IncidentState>()(
                   detectedAt: event.at,
                   peakDeltaG: event.peakDeltaG,
                   corroborations: event.corroborations,
+                  asked: false,
                   origin: null,
                   soundedAt: null,
                   userId: userId ?? null,

@@ -24,10 +24,10 @@ When the phone thinks it has been in a collision it does not alert anybody. It
 asks, and waits **60 seconds**. With Hearth on screen the question is a
 full-screen prompt. Otherwise, which after a crash is the usual case, it is a
 loud notification on the lock screen that says what time the alert will go,
-with an **I'm okay** button, and it rings again every 15 seconds.
+with an **I'm okay** button, and it rings again about every 15 seconds.
 
 - **"I'm okay"** dismisses it. Nothing is sent. Nobody is told anything.
-- **"Alert my circle now"** raises the SOS immediately.
+- **"Alert my circle now"** raises your own SOS immediately.
 - **Doing nothing raises the SOS.**
 
 A crashed car does not drive on. If GPS has the car moving again at driving
@@ -56,9 +56,9 @@ event fits:
 
 1. **GPS had the vehicle at road speed just before it.** About 30 km/h or
    more, from a fix in the 15 seconds before the jolt, and the latest such fix
-   counts, so a car that had slowed to a crawl had stopped. A fix more than two
-   seconds old from a car already braking has the braking carried forward to
-   the jolt, so a phone dropped just after parking isn't a crash. Vibration once stood
+   counts, so a car that had slowed to a crawl had stopped. Where the last
+   fixes show it braking, and at that rate it had stopped a second or more
+   before the jolt, it had parked, unless the pressure rose like an airbag. Vibration once stood
    in when GPS had no current fix. A phone handled in the hand after a drive
    shakes like a car under way, though, so a phone tossed onto a seat or a bed
    once the car was parked could read as a crash. Now GPS decides.
@@ -203,16 +203,19 @@ second crash more than half an hour after the first rings everyone again too.
 
 **It closes when you are plainly fine.** From ten minutes after the crash
 alert, the server closes it once you have walked about more than 100 metres
-from where it happened, or arrived at a saved place and stayed five minutes, and tells the circle.
-Being driven somewhere doesn't count, since an ambulance does that. Neither
-does silence, however long, because a phone that says nothing after a crash is
-the case all of this is for. Until then your phone asks you now and then
+from where it happened, or are at a saved place at least 300 metres off and
+still there, on foot, five minutes on. The circle is told. Being driven
+somewhere doesn't count, since an ambulance does that. Neither does silence,
+however long, because a phone that says nothing after a crash is the case all
+of this is for. Without a sharp fix for where the crash was, or in a circle you
+have paused since, it stays open too. Until then your phone asks you now and then
 whether you are okay.
 
 **An app older than 1.3.3** never asked the GPS whether there was a car at
-speed. The server checks its crash alarms against the fixes it has, and where
-those show no driving, the circle gets an ordinary "Check on _name_"
-notification and no alarm.
+speed. The server checks its crash alarms against the phone's fixes. Only when
+several fixes cover that moment, arrived on time and show no car stopping dead
+does the circle get an ordinary "Check on _name_" notification in place of the
+alarm. Missing or late fixes count for the alarm, never against it.
 
 **Nothing waits on a timer.** A locked phone does not run the app's timers, and
 a phone is very likely to be locked after a crash. So the countdown is a time on

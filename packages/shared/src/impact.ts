@@ -137,14 +137,13 @@ export const IMPACT = {
   drivingLookbackMs: 15_000,
   /**
    * Drive fixes come every five seconds, so the last speed can be from well
-   * before the jolt. A car that was already braking then may have stopped the
-   * ordinary way by the time the phone was dropped in it. Past
-   * brakingAfterMs, the braking is carried forward to the jolt, and a car it
-   * puts under movingAtImpactMps had stopped, or as good as.
+   * before the jolt, and a car that was braking then may have parked since.
+   * It has to have come to rest, at the braking the fixes show, at least this
+   * long before the jolt. A driver who slows for a junction and is then hit
+   * was still moving, and a crash missed costs more than a false alarm.
    */
-  brakingAfterMs: 2000,
+  stoppedBeforeMs: 1000,
   brakingLookbackMs: 6000,
-  movingAtImpactMps: 4,
   /**
    * A fix this fast after the peak is a vehicle that drove on, and a crashed
    * one does not. Counted from a few seconds on, past the impact itself.
@@ -237,7 +236,6 @@ export function detectDriveEvent(
   const leadIn = known.filter((r) => r.t <= peak.t && peak.t - r.t <= IMPACT.drivingLookbackMs)
   const atSpeed = leadIn[leadIn.length - 1]
   if (!atSpeed || atSpeed.speedMps < IMPACT.drivingSpeedMps) return { kind: "none" }
-  if (hadBrakedToAStop(known, atSpeed, peak.t)) return { kind: "none" }
   const droveOn = known.some(
     (r) => r.t - peak.t >= IMPACT.droveOnAfterMs && r.speedMps >= IMPACT.droveOnSpeedMps,
   )
@@ -274,16 +272,18 @@ export function detectDriveEvent(
   )
   const rotation = Math.max(0, ...impactSlice.map((sample) => sample.rotationRps ?? 0))
   const pressureJumpHpa = pressureJump(ordered, peak.t)
+  // An airbag goes off in a car that was hit, whatever the brakes were doing.
+  const airbag = pressureJumpHpa !== null && pressureJumpHpa >= IMPACT.pressureJumpHpa
+  if (!airbag && hadParked(readings, peak.t)) return { kind: "none" }
 
   // A phone loose enough to spike at impactG is loose enough to tumble, and a
   // tumble spins several times faster than any car, so on a slow vehicle the
   // rotation channel is the spike itself wearing a second hat.
   const couldHaveSpun = (atImpact?.speedMps ?? atSpeed.speedMps) >= IMPACT.spinSpeedMps
 
-  const corroborations = [
-    couldHaveSpun && rotation >= IMPACT.rotationRps,
-    pressureJumpHpa !== null && pressureJumpHpa >= IMPACT.pressureJumpHpa,
-  ].filter(Boolean).length
+  const corroborations = [couldHaveSpun && rotation >= IMPACT.rotationRps, airbag].filter(
+    Boolean,
+  ).length
 
   if (corroborations < IMPACT.requiredCorroborations) return { kind: "none" }
 
@@ -300,20 +300,23 @@ export function detectDriveEvent(
   }
 }
 
-/** Whether the braking the last speeds show would have stopped the car before the jolt. */
-function hadBrakedToAStop(
-  known: { t: number; speedMps: number }[],
-  last: { t: number; speedMps: number },
-  peakAt: number,
-): boolean {
-  const age = peakAt - last.t
-  if (age <= IMPACT.brakingAfterMs) return false
-  const earlier = known.find(
+/**
+ * Whether the braking the last fixes show had the car at rest before the
+ * jolt. Read from the fixes themselves, since the samples carry a fix's speed
+ * for seconds after it and make it look newer than it is.
+ */
+function hadParked(readings: SpeedReading[], peakAt: number): boolean {
+  const fixes = readings
+    .filter((r) => r.t <= peakAt && (r.accuracyMeters ?? 0) <= IMPACT.speedAccuracyMeters)
+    .sort((a, b) => a.t - b.t)
+  const last = fixes[fixes.length - 1]
+  if (!last) return false
+  const earlier = fixes.find(
     (r) => last.t - r.t >= 1000 && last.t - r.t <= IMPACT.brakingLookbackMs,
   )
   if (!earlier || earlier.speedMps <= last.speedMps) return false
-  const brakingMps2 = ((earlier.speedMps - last.speedMps) / (last.t - earlier.t)) * 1000
-  return last.speedMps - (brakingMps2 * age) / 1000 < IMPACT.movingAtImpactMps
+  const brakingPerMs = (earlier.speedMps - last.speedMps) / (last.t - earlier.t)
+  return last.t + last.speedMps / brakingPerMs <= peakAt - IMPACT.stoppedBeforeMs
 }
 
 /**

@@ -99,6 +99,15 @@ const fix = (
   recordedAt: new Date(Date.now() - agoSeconds * 1000).toISOString(),
 })
 
+/** Prompt fixes across the jolt from a phone that is going nowhere. */
+const DROPPED = () => [fix(70, STREET, 0.3), fix(50, STREET, 0), fix(30, STREET, 0)]
+
+/** As a phone with signal sends them, each as it is taken. */
+const onTime = (who: Registered) =>
+  getDb().execute(
+    sql`update location_points set received_at = recorded_at + interval '1 second' where user_id = ${who.user.id}::uuid`,
+  )
+
 describe("SOS over an open crash alert", () => {
   it("rings the family for a press, however long the crash alert was open", async () => {
     const { mum, sam, circleId } = await family()
@@ -127,6 +136,23 @@ describe("SOS over an open crash alert", () => {
     expect(await open()).toHaveLength(1)
   })
 
+  it("never refuses a press because of crash alerts before it", async () => {
+    const { sam, circleId } = await family()
+    for (let i = 0; i < 6; i += 1) {
+      await crash(sam, circleId)
+      await getDb().execute(sql`update sos_alerts set resolved_at = now()`)
+    }
+    expect((await raise(sam, circleId, {})).statusCode).toBe(201)
+  })
+
+  it("rings again over an SOS somebody forgot to close", async () => {
+    const { sam, circleId } = await family()
+    await raise(sam, circleId, {})
+    await age(13 * 60)
+    expect((await raise(sam, circleId, {})).statusCode).toBe(201)
+    expect(await pushes("sos_started")).toHaveLength(2)
+  })
+
   it("leaves a pressed SOS standing when the phone then reports a crash", async () => {
     const { sam, circleId } = await family()
     await raise(sam, circleId, {})
@@ -140,7 +166,7 @@ describe("a crash alert whose person is back to normal", () => {
   it("closes once they arrive at a saved place, and tells the family", async () => {
     const { mum, sam, circleId } = await family()
     await createPlace(ctx.app, mum.headers, circleId, { name: "Home", ...HOME, radiusMeters: 100 })
-    await uploadFixes(ctx.app, sam.headers, [fix(3600, STREET, 0)])
+    await uploadFixes(ctx.app, sam.headers, [fix(3000, STREET, 0)])
     await crash(sam, circleId)
     await age(50)
     expect(await closeSettledCrashAlerts(getDb())).toBe(0)
@@ -155,16 +181,54 @@ describe("a crash alert whose person is back to normal", () => {
   it("stays open while they are only driven past one", async () => {
     const { mum, sam, circleId } = await family()
     await createPlace(ctx.app, mum.headers, circleId, { name: "Home", ...HOME, radiusMeters: 100 })
-    await uploadFixes(ctx.app, sam.headers, [fix(3600, STREET, 0)])
+    await uploadFixes(ctx.app, sam.headers, [fix(3000, STREET, 0)])
     await crash(sam, circleId)
     await age(50)
     await uploadFixes(ctx.app, sam.headers, [fix(30, HOME, 14)])
     expect(await closeSettledCrashAlerts(getDb())).toBe(0)
   })
 
+  it("stays open for a jump of the GPS into a place next door, or one the size of a town", async () => {
+    const { mum, sam, circleId } = await family()
+    const nextDoor = { lat: STREET.lat + 0.001, lon: STREET.lon }
+    const town = { lat: STREET.lat + 0.04, lon: STREET.lon }
+    await uploadFixes(ctx.app, sam.headers, [fix(3000, STREET, 0)])
+    await crash(sam, circleId)
+    await age(50)
+    await createPlace(ctx.app, mum.headers, circleId, {
+      name: "Shop",
+      ...nextDoor,
+      radiusMeters: 60,
+    })
+    await uploadFixes(ctx.app, sam.headers, [fix(500, nextDoor, 0), fix(20, nextDoor, 0)])
+    expect(await closeSettledCrashAlerts(getDb())).toBe(0)
+    await createPlace(ctx.app, mum.headers, circleId, { name: "Town", ...town, radiusMeters: 5000 })
+    const ward = { lat: town.lat + 0.02, lon: town.lon }
+    await uploadFixes(ctx.app, sam.headers, [fix(15, ward, 0), fix(5, ward, 0)])
+    await getDb().execute(sql`update place_memberships set since = now() - interval '20 minutes'`)
+    expect(await closeSettledCrashAlerts(getDb())).toBe(0)
+  })
+
+  it("stays open in a circle they have paused since", async () => {
+    const { sam, circleId } = await family()
+    await uploadFixes(ctx.app, sam.headers, [fix(3000, STREET, 0)])
+    await crash(sam, circleId)
+    await age(50)
+    await getDb().execute(
+      sql`update circle_members set sharing_state = 'paused' where user_id = ${sam.user.id}::uuid`,
+    )
+    const down = { lat: STREET.lat + 0.002, lon: STREET.lon }
+    await uploadFixes(
+      ctx.app,
+      sam.headers,
+      [300, 200, 100].map((s) => fix(s, down, 1.3, "walking")),
+    )
+    expect(await closeSettledCrashAlerts(getDb())).toBe(0)
+  })
+
   it("closes once they have walked away from it", async () => {
     const { sam, circleId } = await family()
-    await uploadFixes(ctx.app, sam.headers, [fix(3600, STREET, 0)])
+    await uploadFixes(ctx.app, sam.headers, [fix(3000, STREET, 0)])
     await crash(sam, circleId)
     await age(50)
     const down = { lat: STREET.lat + 0.002, lon: STREET.lon }
@@ -178,7 +242,7 @@ describe("a crash alert whose person is back to normal", () => {
 
   it("stays open for silence, for a drive that may be an ambulance, and for walking round the car", async () => {
     const { sam, circleId } = await family()
-    await uploadFixes(ctx.app, sam.headers, [fix(3600, STREET, 0)])
+    await uploadFixes(ctx.app, sam.headers, [fix(3000, STREET, 0)])
     await crash(sam, circleId)
     await age(50)
     const far = { lat: STREET.lat + 0.05, lon: STREET.lon }
@@ -193,7 +257,7 @@ describe("a crash alert whose person is back to normal", () => {
   it("never closes an SOS somebody pressed", async () => {
     const { mum, sam, circleId } = await family()
     await createPlace(ctx.app, mum.headers, circleId, { name: "Home", ...HOME, radiusMeters: 100 })
-    await uploadFixes(ctx.app, sam.headers, [fix(3600, STREET, 0)])
+    await uploadFixes(ctx.app, sam.headers, [fix(3000, STREET, 0)])
     await raise(sam, circleId, {})
     await age(50)
     await uploadFixes(ctx.app, sam.headers, [fix(400, HOME, 0, "still"), fix(20, HOME, 0, "still")])
@@ -214,7 +278,8 @@ describe("a crash alert whose person is back to normal", () => {
 describe("a crash reported by an app that never asked GPS", () => {
   it("is something to check on, not an SOS, when nothing was driving", async () => {
     const { sam, circleId } = await family("1.3.2")
-    await uploadFixes(ctx.app, sam.headers, [fix(60, STREET, 0.3), fix(40, STREET, 0)])
+    await uploadFixes(ctx.app, sam.headers, DROPPED())
+    await onTime(sam)
     const answer = await crash(sam, circleId)
     // The old app needs an alert back, or it asks again until it gets one.
     expect(answer.statusCode).toBe(200)
@@ -237,6 +302,43 @@ describe("a crash reported by an app that never asked GPS", () => {
     ])
     expect((await crash(sam, circleId)).statusCode).toBe(201)
     expect(await pushes("sos_started")).toHaveLength(1)
+  })
+
+  it("raises the alarm when the fixes are missing, late, or few", async () => {
+    const none = await family("1.3.2")
+    expect((await crash(none.sam, none.circleId)).statusCode).toBe(201)
+    const few = await family("1.3.2")
+    await uploadFixes(ctx.app, few.sam.headers, [fix(40, STREET, 0)])
+    expect((await crash(few.sam, few.circleId)).statusCode).toBe(201)
+    const late = await family("1.3.2")
+    await uploadFixes(ctx.app, late.sam.headers, DROPPED())
+    await getDb().execute(
+      sql`update location_points set received_at = now() where user_id = ${late.sam.user.id}::uuid`,
+    )
+    expect((await crash(late.sam, late.circleId)).statusCode).toBe(201)
+  })
+
+  it("raises the alarm for a crash inside a place drawn round a town", async () => {
+    const { mum, sam, circleId } = await family("1.3.2")
+    await createPlace(ctx.app, mum.headers, circleId, { name: "Town", ...HOME, radiusMeters: 5000 })
+    const outside = { lat: HOME.lat + 0.02, lon: HOME.lon }
+    await uploadFixes(ctx.app, sam.headers, [
+      fix(70, outside, 17),
+      fix(50, outside, 15),
+      fix(30, outside, 0),
+    ])
+    await onTime(sam)
+    expect((await crash(sam, circleId)).statusCode).toBe(201)
+  })
+
+  it("does not talk down an alarm that already went out", async () => {
+    const { sam, circleId } = await family("1.3.2")
+    expect((await crash(sam, circleId)).statusCode).toBe(201)
+    await uploadFixes(ctx.app, sam.headers, DROPPED())
+    await onTime(sam)
+    await crash(sam, circleId)
+    expect(await pushes("possible_incident")).toEqual([])
+    expect(await open()).toHaveLength(1)
   })
 
   it("takes a newer app, and a press on any app, at its word", async () => {

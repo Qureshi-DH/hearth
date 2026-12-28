@@ -46,6 +46,14 @@ async function ringForSos(alert: SosAlert): Promise<void> {
   // transaction and so with one start time. Somebody in two of those circles
   // is told once, as push tells them.
   const press = `${alert.user.id}@${alert.startedAt}`
+  // An SOS pressed over a crash alert replaces it on the server without an
+  // all clear, so the notification it left has to go here.
+  for (const [id, earlier] of [...pressOf]) {
+    if (earlier === press || !earlier.startsWith(`${alert.user.id}@`)) continue
+    pressOf.delete(id)
+    const shown = rung.get(earlier)
+    if (shown) void Notifications.dismissNotificationAsync(shown).catch(() => {})
+  }
   remember(pressOf, alert.id, press)
   await ring(press, `sos-${alert.user.id}-${Date.parse(alert.startedAt)}`, {
     title: translate(
