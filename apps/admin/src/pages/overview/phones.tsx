@@ -1,6 +1,11 @@
-import type { AdminPhone, AdminPhoneState } from "@hearth/shared"
+import {
+  RECOMMENDED_APP_VERSION,
+  versionBefore,
+  type AdminPhone,
+  type AdminPhoneState,
+} from "@hearth/shared"
 
-import { Avatar } from "../../components/ui"
+import { Avatar, Badge } from "../../components/ui"
 import { phonesSummary, sortPhones, statusOf } from "../../dashboard"
 import { ago, dateTime } from "../../format"
 import { BATTERY_RAN_OUT_LABEL, ISSUE_LABEL, PHONE_STATE_LABEL, PLATFORM_LABEL } from "../../labels"
@@ -104,6 +109,9 @@ function PhoneRow({ phone, now }: { phone: AdminPhone; now: number }) {
               {model}
               {phone.appVersion ? `, Hearth ${phone.appVersion}` : ""}
             </p>
+            {versionBefore(phone.appVersion, RECOMMENDED_APP_VERSION) ? (
+              <Badge tone="warning">Update to {RECOMMENDED_APP_VERSION}</Badge>
+            ) : null}
           </>
         ) : (
           <p className="muted">None signed in</p>

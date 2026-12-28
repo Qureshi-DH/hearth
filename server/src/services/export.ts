@@ -20,6 +20,7 @@ export async function exportSosAlerts(db: Database, userId: string) {
     .select({
       circle: circles.name,
       note: sosAlerts.note,
+      reason: sosAlerts.reason,
       startedAt: sosAlerts.startedAt,
       resolvedAt: sosAlerts.resolvedAt,
       resolvedBy: resolver.displayName,
@@ -33,6 +34,7 @@ export async function exportSosAlerts(db: Database, userId: string) {
   return rows.map((row) => ({
     circle: row.circle,
     note: row.note,
+    reason: row.reason,
     startedAt: row.startedAt.toISOString(),
     resolvedAt: iso(row.resolvedAt),
     resolvedBy: row.resolvedBy ?? null,

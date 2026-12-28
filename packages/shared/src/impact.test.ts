@@ -559,4 +559,30 @@ describe("detectDriveEvent", () => {
     const loose = [{ t: 3000, speedMps: 22, accuracyMeters: 300 }]
     expect(detectDriveEvent(unlabelledCrash(19, ROAD_G), loose).kind).toBe("none")
   })
+
+  it("ignores a jolt once ordinary braking had time to stop the car", () => {
+    // Fixes every five seconds, the last one 5 s before the jolt and already
+    // slowing. Carried forward, the car was at the kerb when the phone fell.
+    const slowing = [
+      { t: -3500, speedMps: 17 },
+      { t: 1000, speedMps: 9 },
+    ]
+    expect(detectDriveEvent(unlabelledCrash(17, ROAD_G), slowing).kind).toBe("none")
+  })
+
+  it("still reports a crash at a steady speed between sparse fixes", () => {
+    const steady = [
+      { t: -3500, speedMps: 17 },
+      { t: 1000, speedMps: 16.5 },
+    ]
+    expect(detectDriveEvent(unlabelledCrash(17, ROAD_G), steady).kind).toBe("possibleImpact")
+  })
+
+  it("still reports a crash the driver braked hard for", () => {
+    const braking = [
+      { t: 2000, speedMps: 25 },
+      { t: 5000, speedMps: 12 },
+    ]
+    expect(detectDriveEvent(unlabelledCrash(17, ROAD_G), braking).kind).toBe("possibleImpact")
+  })
 })

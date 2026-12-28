@@ -36,6 +36,7 @@ import { recordEvent } from "../services/feed"
 import { messagesGroup, outingGroup } from "../services/notification-groups"
 import { effectiveSharingState } from "../services/presence"
 import { enqueuePush } from "../services/push"
+import { doubtedIncident } from "../services/crash-alerts"
 import {
   alertPosition,
   assignRecipients,
@@ -169,13 +170,21 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
       const auth = requireAuth(request)
       const membership = await requireMembership(request, request.params.circleId)
       const now = new Date()
-
-      const raised = await openSosAlerts(db, {
+      const reason = sosReason(request.body)
+      const input = {
         userId: auth.userId,
         circleId: membership.circleId,
         note: request.body?.note ?? null,
-        reason: sosReason(request.body),
-      })
+        reason,
+      }
+
+      // An app from before crash detection asked the GPS cannot be taken at
+      // its word, so the server asks it instead.
+      const doubted =
+        reason === "incident" && (await doubtedIncident(db, { ...input, ...auth }, now))
+      const raised = doubted
+        ? { alerts: [doubted], created: [], alreadyOpen: [] }
+        : await openSosAlerts(db, input)
 
       const [actor] = await db
         .select({
@@ -198,7 +207,11 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
           type: "sos_started",
           actorUserId: auth.userId,
           payload: { alertId: alert.id, note: alert.note },
-          summary: singleLine(`${name} raised an SOS`),
+          summary: singleLine(
+            alert.reason === "incident"
+              ? `${name}'s phone felt a possible crash`
+              : `${name} raised an SOS`,
+          ),
         })
       }
 
@@ -227,7 +240,8 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
           (recipients.get(alert.id) ?? []).map((userId) => ({
             userId,
             circleId: alert.circleId,
-            title: `🚨 SOS from ${name}`,
+            title:
+              alert.reason === "incident" ? `🚨 Possible crash: ${name}` : `🚨 SOS from ${name}`,
             body: singleLine(alert.note ?? "") || "Tap to see their location.",
             channel: "sos" as const,
             priority: "high" as const,
@@ -245,7 +259,7 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
         })
       }
 
-      await startSosLive(db, auth.userId, now)
+      if (!doubted) await startSosLive(db, auth.userId, now)
 
       const [presence] = await db
         .select({
@@ -265,8 +279,9 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
         id: alert.id,
         circleId: alert.circleId,
         user,
+        reason: alert.reason,
         startedAt: alert.startedAt.toISOString(),
-        resolvedAt: null,
+        resolvedAt: alert.resolvedAt?.toISOString() ?? null,
         resolvedBy: null,
         note: alert.note,
         lastLat: presence?.lat ?? null,
@@ -364,10 +379,20 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
           type: "sos_resolved",
           actorUserId: auth.userId,
           payload: { alertId: row.id },
-          summary: `${name} marked the SOS as resolved`,
+          summary:
+            row.reason !== "incident"
+              ? `${name} marked the SOS as resolved`
+              : own
+                ? `${name} is okay`
+                : `${name} closed the crash alert`,
           notify: {
-            title: "SOS resolved",
-            body: `${name} marked the alert as resolved.`,
+            title: row.reason === "incident" ? "Crash alert closed" : "SOS resolved",
+            body:
+              row.reason !== "incident"
+                ? `${name} marked the alert as resolved.`
+                : own
+                  ? `${name} says they're okay.`
+                  : `${name} closed the alert.`,
             channel: "alerts",
             excludeActor: false,
             data: { alertId: row.id },
@@ -463,6 +488,7 @@ export const safetyRoutes: FastifyPluginAsyncZod = async (app) => {
           resolvedAt: row.alert.resolvedAt?.toISOString() ?? null,
           resolvedBy: row.resolver ? toPublicUser(row.resolver) : null,
           note: row.alert.note,
+          reason: row.alert.reason,
           lastLat: seen?.lat ?? null,
           lastLon: seen?.lon ?? null,
           // On its own this still says the phone reported a moment ago, which

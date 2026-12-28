@@ -136,6 +136,16 @@ export const IMPACT = {
   /** The GPS speed has to be this recent, measured back from the peak. */
   drivingLookbackMs: 15_000,
   /**
+   * Drive fixes come every five seconds, so the last speed can be from well
+   * before the jolt. A car that was already braking then may have stopped the
+   * ordinary way by the time the phone was dropped in it. Past
+   * brakingAfterMs, the braking is carried forward to the jolt, and a car it
+   * puts under movingAtImpactMps had stopped, or as good as.
+   */
+  brakingAfterMs: 2000,
+  brakingLookbackMs: 6000,
+  movingAtImpactMps: 4,
+  /**
    * A fix this fast after the peak is a vehicle that drove on, and a crashed
    * one does not. Counted from a few seconds on, past the impact itself.
    */
@@ -227,6 +237,7 @@ export function detectDriveEvent(
   const leadIn = known.filter((r) => r.t <= peak.t && peak.t - r.t <= IMPACT.drivingLookbackMs)
   const atSpeed = leadIn[leadIn.length - 1]
   if (!atSpeed || atSpeed.speedMps < IMPACT.drivingSpeedMps) return { kind: "none" }
+  if (hadBrakedToAStop(known, atSpeed, peak.t)) return { kind: "none" }
   const droveOn = known.some(
     (r) => r.t - peak.t >= IMPACT.droveOnAfterMs && r.speedMps >= IMPACT.droveOnSpeedMps,
   )
@@ -287,6 +298,22 @@ export function detectDriveEvent(
     speedBeforeMps: atSpeed.speedMps,
     speedBeforeAgeMs: peak.t - atSpeed.t,
   }
+}
+
+/** Whether the braking the last speeds show would have stopped the car before the jolt. */
+function hadBrakedToAStop(
+  known: { t: number; speedMps: number }[],
+  last: { t: number; speedMps: number },
+  peakAt: number,
+): boolean {
+  const age = peakAt - last.t
+  if (age <= IMPACT.brakingAfterMs) return false
+  const earlier = known.find(
+    (r) => last.t - r.t >= 1000 && last.t - r.t <= IMPACT.brakingLookbackMs,
+  )
+  if (!earlier || earlier.speedMps <= last.speedMps) return false
+  const brakingMps2 = ((earlier.speedMps - last.speedMps) / (last.t - earlier.t)) * 1000
+  return last.speedMps - (brakingMps2 * age) / 1000 < IMPACT.movingAtImpactMps
 }
 
 /**

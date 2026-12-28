@@ -10,6 +10,7 @@ import type {
   PlaceIcon,
   PushProvider,
   SharingState,
+  SosReason,
 } from "@hearth/shared"
 import { sql } from "drizzle-orm"
 import {
@@ -108,6 +109,8 @@ export const sessions = pgTable(
     platform: text("platform").$type<Platform>(),
     appVersion: text("app_version"),
     osVersion: text("os_version"),
+    /** The version this phone was last told to update to, so it hears it once. */
+    updateAskedFor: text("update_asked_for"),
     pushProvider: text("push_provider").$type<PushProvider>(),
     pushToken: text("push_token"),
     ip: text("ip"),
@@ -504,6 +507,10 @@ export const sosAlerts = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     note: text("note"),
+    /** Who raised it, the person or their phone, which decides how it is worded and closed. */
+    reason: text("reason").$type<SosReason>().notNull().default("sos"),
+    /** When the person was last asked whether they are okay, on a crash alert left open. */
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     /**
      * When the alert last held its phone on Live: when it was raised, and

@@ -387,7 +387,9 @@ each of them.
 The reply is a `RaiseSosResponse`, which is the path circle's `SosAlert` with
 `notifiedMembers` added and `alerts`, one `SosAlert` per circle it is open in.
 It is `201` when something new was raised and `200` when everything was already
-open. A press on an open alert raises nothing and pushes nothing, so a client
+open. An SOS over an open `"incident"` alert closes that one and raises a new
+alert, and so does an incident more than half an hour after the last. A press
+on an open SOS raises nothing and pushes nothing, so a client
 retries freely after a lost reply. It does restart the alert's half hour on
 Live (`sos_alerts.live_from`), since it is the person asking again. The route
 takes 60 requests per account per ten minutes, and a sixth fresh alert inside

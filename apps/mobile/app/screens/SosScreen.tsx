@@ -58,6 +58,9 @@ export const SosScreen: FC<AppStackScreenProps<"Sos">> = ({ navigation, route })
   const raise = useRaiseSos(circleId)
   const resolve = useResolveSos()
   const sharing = useTrackingStore((state) => state.enabled)
+  // An alert the phone raised by itself does not stand in for the person
+  // pressing SOS, so the button stays there to press.
+  const automatic = mine?.reason === "incident"
   const [note, setNote] = useState("")
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -149,21 +152,21 @@ export const SosScreen: FC<AppStackScreenProps<"Sos">> = ({ navigation, route })
           style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: theme.spacing.lg }}
         >
           <SosHoldButton
-            active={Boolean(mine)}
+            active={Boolean(mine) && !automatic}
             onActivate={activate}
             label={translate("sos:holdToSend")}
             hint={
-              mine
+              mine && !automatic
                 ? translate(sharing ? "sos:sentBody" : "sos:sentBodySharingOff")
                 : translate("sos:cancelCountdown")
             }
           />
           {mine ? (
             <View style={{ alignItems: "center", gap: 4 }}>
-              <Text weight="semiBold" tx="sos:sent" />
+              <Text weight="semiBold" tx={automatic ? "sos:crashSent" : "sos:sent"} />
               <Text size="xs" style={{ color: theme.colors.textDim }}>
                 {relativeTime(mine.startedAt)}
-                {mine.note ? ` · “${mine.note}”` : ""}
+                {mine.note && !automatic ? ` · “${mine.note}”` : ""}
               </Text>
             </View>
           ) : null}

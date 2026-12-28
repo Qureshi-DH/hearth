@@ -24,7 +24,7 @@ When the phone thinks it has been in a collision it does not alert anybody. It
 asks, and waits **60 seconds**. With Hearth on screen the question is a
 full-screen prompt. Otherwise, which after a crash is the usual case, it is a
 loud notification on the lock screen that says what time the alert will go,
-with an **I'm okay** button.
+with an **I'm okay** button, and it rings again every 15 seconds.
 
 - **"I'm okay"** dismisses it. Nothing is sent. Nobody is told anything.
 - **"Alert my circle now"** raises the SOS immediately.
@@ -32,7 +32,8 @@ with an **I'm okay** button.
 
 A crashed car does not drive on. If GPS has the car moving again at driving
 speed a few seconds after the jolt, before the alert has gone, the question is
-withdrawn and nobody is told.
+withdrawn and nobody is told. The same goes for a phone that is walked away
+from where it happened, at walking pace and at least 40 metres.
 
 That last line is not a bug and it is not a convenience. Somebody hurt badly
 enough not to reach their phone is the exact case this feature exists for. A
@@ -55,7 +56,9 @@ event fits:
 
 1. **GPS had the vehicle at road speed just before it.** About 30 km/h or
    more, from a fix in the 15 seconds before the jolt, and the latest such fix
-   counts, so a car that had slowed to a crawl had stopped. Vibration once stood
+   counts, so a car that had slowed to a crawl had stopped. A fix more than two
+   seconds old from a car already braking has the braking carried forward to
+   the jolt, so a phone dropped just after parking isn't a crash. Vibration once stood
    in when GPS had no current fix. A phone handled in the hand after a drive
    shakes like a car under way, though, so a phone tossed onto a seat or a bed
    once the car was parked could read as a crash. Now GPS decides.
@@ -190,7 +193,26 @@ If the countdown runs out, the phone:
    with the note "Possible collision detected automatically. No answer from
    the phone." A circle that left crash alerts off is not told.
 
-From there it is an ordinary SOS, described below.
+The family sees it as a possible crash rather than an SOS, since it is the
+phone's guess. Otherwise it is an ordinary SOS, described below, with two
+differences.
+
+**Pressing SOS yourself always goes out.** An open crash alert doesn't answer
+for it. Your press closes the crash alert, opens an SOS and rings everyone. A
+second crash more than half an hour after the first rings everyone again too.
+
+**It closes when you are plainly fine.** From ten minutes after the crash
+alert, the server closes it once you have walked about more than 100 metres
+from where it happened, or arrived at a saved place and stayed five minutes, and tells the circle.
+Being driven somewhere doesn't count, since an ambulance does that. Neither
+does silence, however long, because a phone that says nothing after a crash is
+the case all of this is for. Until then your phone asks you now and then
+whether you are okay.
+
+**An app older than 1.3.3** never asked the GPS whether there was a car at
+speed. The server checks its crash alarms against the fixes it has, and where
+those show no driving, the circle gets an ordinary "Check on _name_"
+notification and no alarm.
 
 **Nothing waits on a timer.** A locked phone does not run the app's timers, and
 a phone is very likely to be locked after a crash. So the countdown is a time on
@@ -262,7 +284,7 @@ paused or set to approximate on purpose. It sees your exact position while the
 alert is open, and afterwards too, because resolving the alert does not put the
 old setting back. Set it again yourself once you're safe.
 
-Pressing again while an alert is open raises nothing new. The server answers
+Pressing again while your SOS is open raises nothing new. The server answers
 with the alert that is already open, so a press that seemed to fail on a weak
 signal can be repeated without alerting anybody twice. The press does start
 the alert's half hour on Live over again, as below.

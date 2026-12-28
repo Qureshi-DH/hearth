@@ -11,6 +11,10 @@ export interface PendingIncident {
   detectedAt: number
   peakDeltaG: number
   corroborations: number
+  /** The first fix after the jolt, which walking away is measured from. */
+  origin?: { lat: number; lon: number } | null
+  /** When its notification last made a sound. */
+  soundedAt?: number | null
   /** The account signed in when it happened. Another one signed in since does not raise it. */
   userId?: string | null
   /**
@@ -62,6 +66,8 @@ export const useIncidentStore = create<IncidentState>()(
                   detectedAt: event.at,
                   peakDeltaG: event.peakDeltaG,
                   corroborations: event.corroborations,
+                  origin: null,
+                  soundedAt: null,
                   userId: userId ?? null,
                   escalatedAt: null,
                   triedAt: null,

@@ -669,15 +669,15 @@ landed.
 
 Every fix carries the `activity` label from the ping, and the server reads
 `still` as a phone meant to be quiet and one on the move as a phone to ask a
-little sooner. A phone whose last fix said `still`, or
-that is inside a named place, is called offline only after twelve hours of
-silence rather than one, since an iPhone that has not moved may answer few
-pings. An account signed in only on Android phones gets about 100 minutes
-instead, since Android answers a ping even from Doze. Where the server can
-push, the verdict also waits for three unanswered asks, which is two not
-counting the newest, since that one may have gone out in the same tick. A
-phone the server can't ping at all, with no push token or on a provider other
-than `expo`, is judged on its silence alone.
+little sooner. A phone whose last fix said `still`, or that is inside a named
+place, is called offline only after twelve hours of silence rather than one,
+since an iPhone that has not moved may answer few pings. An account signed in
+only on Android phones gets about 100 minutes instead, or four hours with
+Battery Saver on, since Android answers a ping even from Doze. Where the server
+can push, the verdict also waits for three unanswered asks, which is two not
+counting the newest, since that one may have gone out in the same tick. A phone
+the server can't ping at all, with no push token or on a provider other than
+`expo`, is judged on its silence alone.
 
 ### Diagnostics
 

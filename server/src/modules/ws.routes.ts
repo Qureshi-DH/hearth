@@ -396,6 +396,7 @@ export async function registerWebsocket(app: FastifyInstance): Promise<void> {
                 id: alert.alert.id,
                 circleId: alert.alert.circleId,
                 user: toPublicUser(alert.user),
+                reason: alert.alert.reason,
                 startedAt: alert.alert.startedAt.toISOString(),
                 resolvedAt: alert.alert.resolvedAt?.toISOString() ?? null,
                 resolvedBy: alert.resolver ? toPublicUser(alert.resolver) : null,

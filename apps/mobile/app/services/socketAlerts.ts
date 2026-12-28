@@ -48,7 +48,10 @@ async function ringForSos(alert: SosAlert): Promise<void> {
   const press = `${alert.user.id}@${alert.startedAt}`
   remember(pressOf, alert.id, press)
   await ring(press, `sos-${alert.user.id}-${Date.parse(alert.startedAt)}`, {
-    title: translate("notifications:sosAlertTitle", { name: nameOf(alert.user) }),
+    title: translate(
+      alert.reason === "incident" ? "notifications:crashAlertTitle" : "notifications:sosAlertTitle",
+      { name: nameOf(alert.user) },
+    ),
     body: oneLine(alert.note ?? "") || translate("notifications:sosAlertBody"),
     data: { type: "sos_started", alertId: alert.id, circleId: alert.circleId },
   })

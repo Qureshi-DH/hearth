@@ -1,4 +1,11 @@
-import { DEFAULTS, batteryRanOut, type DeviceHealth, type FeedEvent } from "@hearth/shared"
+import {
+  DEFAULTS,
+  RECOMMENDED_APP_VERSION,
+  batteryRanOut,
+  versionBefore,
+  type DeviceHealth,
+  type FeedEvent,
+} from "@hearth/shared"
 import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm"
 import type { FastifyBaseLogger } from "fastify"
 
@@ -41,6 +48,7 @@ import {
   type PushDriver,
 } from "../services/push"
 import { reseedPlaceMemberships } from "../services/geofence"
+import { closeSettledCrashAlerts, remindOpenCrashAlerts } from "../services/crash-alerts"
 import { getServerSettings } from "../services/settings"
 import { detectTripsForUser, type PendingBroadcast } from "../services/trips"
 
@@ -57,6 +65,8 @@ export interface JobReport {
   phonesWoken: number
   devicesReturned: number
   pausesResumed: number
+  crashAlertsClosed: number
+  updatesAsked: number
 }
 
 /**
@@ -811,9 +821,74 @@ async function resumeExpiredPauses(db: Database): Promise<number> {
   return expired.length
 }
 
+/**
+ * Tells each phone on an app older than the recommended one, once per
+ * recommended version. An old app has no notice of its own to show, and one
+ * family's phones stayed three releases behind for two months, raising crash
+ * alarms the update had already fixed.
+ */
+export async function askToUpdate(db: Database): Promise<number> {
+  const waiting = await db
+    .select({
+      id: sessions.id,
+      userId: sessions.userId,
+      appVersion: sessions.appVersion,
+      deviceName: sessions.deviceName,
+    })
+    .from(sessions)
+    .innerJoin(users, and(eq(users.id, sessions.userId), eq(users.isActive, true)))
+    .where(
+      and(
+        isNull(sessions.revokedAt),
+        isNotNull(sessions.pushToken),
+        isNotNull(sessions.appVersion),
+        gt(sessions.lastUsedAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)),
+        sql`${sessions.updateAskedFor} is distinct from ${RECOMMENDED_APP_VERSION}`,
+      ),
+    )
+  let asked = 0
+  for (const row of waiting) {
+    if (!versionBefore(row.appVersion, RECOMMENDED_APP_VERSION)) continue
+    await db.transaction(async (tx) => {
+      const claimed = await tx
+        .update(sessions)
+        .set({ updateAskedFor: RECOMMENDED_APP_VERSION })
+        .where(
+          and(
+            eq(sessions.id, row.id),
+            sql`${sessions.updateAskedFor} is distinct from ${RECOMMENDED_APP_VERSION}`,
+          ),
+        )
+        .returning({ id: sessions.id })
+      if (claimed.length === 0) return
+      await enqueuePush(tx as unknown as Database, [
+        {
+          userId: row.userId,
+          title: "Update Hearth",
+          // Named, because a push reaches every phone on the account.
+          body: `${row.deviceName ?? "Your phone"} runs Hearth ${row.appVersion}. Version ${RECOMMENDED_APP_VERSION} fixes problems you may be seeing. Get it wherever you got Hearth.`,
+          channel: "alerts",
+          data: { type: "update_app" },
+        },
+      ])
+      asked += 1
+    })
+  }
+  return asked
+}
+
+/**
+ * How long one tick may spend on trips. A caught up account costs
+ * milliseconds. One with weeks of dense fixes to work through takes seconds a
+ * page, and the pings and alerts wait for the tick, so the rest of the backlog
+ * waits for the next one instead.
+ */
+const TRIPS_BUDGET_MS = 10_000
+
 /** Only people who have moved recently are worth scanning. */
 async function detectRecentTrips(db: Database): Promise<number> {
   const since = new Date(Date.now() - 6 * 60 * 60 * 1000)
+  const stopAt = Date.now() + TRIPS_BUDGET_MS
   const PAGE = 200
   let detected = 0
   let cursor: string | null = null
@@ -833,6 +908,7 @@ async function detectRecentTrips(db: Database): Promise<number> {
       .limit(PAGE)
 
     for (const row of active) {
+      if (Date.now() > stopAt) return detected
       // Per-user advisory lock. Two replicas ticking together must not both
       // sessionise the same breadcrumbs into duplicate trips.
       const pending: PendingBroadcast[] = []
@@ -881,6 +957,8 @@ export async function runJobs(
     phonesWoken: 0,
     devicesReturned: 0,
     pausesResumed: 0,
+    crashAlertsClosed: 0,
+    updatesAsked: 0,
   }
 
   const step = async (name: string, fn: () => Promise<void>) => {
@@ -913,6 +991,15 @@ export async function runJobs(
 
   await step("pauses.resume", async () => {
     report.pausesResumed = await resumeExpiredPauses(db)
+  })
+
+  await step("crashAlerts", async () => {
+    report.crashAlertsClosed = await closeSettledCrashAlerts(db)
+    await remindOpenCrashAlerts(db)
+  })
+
+  await step("updates.ask", async () => {
+    report.updatesAsked = await askToUpdate(db)
   })
 
   await step("devices.wake", async () => {

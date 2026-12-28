@@ -1,4 +1,10 @@
-import type { AdminUserSummary, CurrentUser, SessionSummary } from "@hearth/shared"
+import {
+  RECOMMENDED_APP_VERSION,
+  versionBefore,
+  type AdminUserSummary,
+  type CurrentUser,
+  type SessionSummary,
+} from "@hearth/shared"
 import {
   useEffect,
   useId,
@@ -386,6 +392,9 @@ function AccountPanel({
               <p className="device-name">
                 {session.deviceName ?? "Unnamed device"}
                 {session.current ? <Badge tone="accent">This browser</Badge> : null}
+                {versionBefore(session.appVersion, RECOMMENDED_APP_VERSION) ? (
+                  <Badge tone="warning">Update to {RECOMMENDED_APP_VERSION}</Badge>
+                ) : null}
               </p>
               <p className="muted small">
                 {[
