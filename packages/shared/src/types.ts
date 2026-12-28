@@ -33,6 +33,8 @@ export interface MapStyle {
 export interface ServerInfo {
   serverName: string
   version: string
+  /** An app older than this should be updated. Servers older than it leave it out. */
+  recommendedAppVersion?: string
   apiVersion: string
   registrationMode: RegistrationMode
   pushProvider: PushProvider
@@ -491,6 +493,8 @@ export interface SosAlert {
   resolvedAt: string | null
   resolvedBy: PublicUser | null
   note: string | null
+  /** Who raised it, the person or their phone. A server from before it leaves it out. */
+  reason?: SosReason
   lastLat: number | null
   lastLon: number | null
   lastFixAt: string | null

@@ -1,3 +1,4 @@
+import { RECOMMENDED_APP_VERSION } from "@hearth/shared"
 import { sql } from "drizzle-orm"
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod"
 import { z } from "zod"
@@ -39,6 +40,7 @@ export const systemRoutes: FastifyPluginAsyncZod = async (app) => {
       return {
         serverName: settings.serverName,
         version: VERSION,
+        recommendedAppVersion: RECOMMENDED_APP_VERSION,
         apiVersion: "v1",
         registrationMode: settings.registrationMode,
         pushProvider: config.PUSH_PROVIDER,

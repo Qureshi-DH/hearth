@@ -5,6 +5,8 @@ import * as ImagePicker from "expo-image-picker"
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator"
 import Constants from "expo-constants"
 
+import { versionBefore } from "@hearth/shared"
+
 import { Avatar } from "@/components/Avatar"
 import { ListGroup, ListRow } from "@/components/ListRow"
 import { OptionSheet } from "@/components/OptionSheet"
@@ -174,6 +176,9 @@ export const YouScreen: FC<MainTabScreenProps<"You">> = ({ navigation }) => {
   }
 
   const version = Constants.expoConfig?.version ?? "1.3.5"
+  const outdated =
+    serverInfo?.recommendedAppVersion != null &&
+    versionBefore(version, serverInfo.recommendedAppVersion)
 
   return (
     <Screen preset="scroll" safeAreaEdges={["top"]} contentContainerStyle={themed($container)}>
@@ -358,6 +363,14 @@ export const YouScreen: FC<MainTabScreenProps<"You">> = ({ navigation }) => {
           subtitle={`${version} · server ${serverInfo?.version ?? "?"}`}
           icon="information-circle-outline"
         />
+        {outdated ? (
+          <ListRow
+            tx="settings:updateAvailable"
+            subtitleTx="settings:updateAvailableHint"
+            icon="arrow-up-circle-outline"
+            iconTone="warning"
+          />
+        ) : null}
       </ListGroup>
 
       <ListGroup style={{ marginTop: theme.spacing.lg }}>

@@ -72,6 +72,7 @@ describe("data export", () => {
     expect(sosAlerts).toHaveLength(1)
     expect(sosAlerts[0]).toEqual({
       circle: "Family",
+      reason: "sos",
       note: "Flat tyre on the A40",
       startedAt: expect.stringMatching(ISO),
       resolvedAt: expect.stringMatching(ISO),

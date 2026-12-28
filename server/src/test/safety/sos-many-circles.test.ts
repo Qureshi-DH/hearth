@@ -294,7 +294,8 @@ describe("one SOS reaches every circle", () => {
     expect(await feedCount(football.id, "sos_started")).toBe(0)
 
     // He gets to the phone and presses SOS himself. Football hears for the
-    // first time. Mum heard through Family already.
+    // first time, and everyone the crash alert reached hears again, because
+    // that was only the phone's guess.
     const manual = await raiseSos(yusuf.headers, cousins.id, { note: "I'm hurt" })
     expect(manual.statusCode).toBe(201)
 
@@ -302,7 +303,7 @@ describe("one SOS reaches every circle", () => {
       feed: await Promise.all(circles.map((circle) => feedCount(circle.id, "sos_started"))),
       friends: await Promise.all(circles.map((circle) => sosPushes(circle.friend.id))),
       mum: await sosPushes(mum.user.id),
-    }).toEqual({ feed: [1, 1, 1, 1], friends: [1, 1, 1, 1], mum: 1 })
+    }).toEqual({ feed: [2, 2, 1, 2], friends: [2, 2, 1, 2], mum: 2 })
   })
 })
 

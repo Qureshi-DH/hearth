@@ -120,6 +120,13 @@
       "when": 1793446755239,
       "tag": "0016_sos_live_from",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798462052993,
+      "tag": "0017_crash_alerts",
+      "breakpoints": true
     }
   ]
 }

@@ -158,6 +158,13 @@ export const REGISTRATION_MODES = ["open", "invite", "closed"] as const
 export type RegistrationMode = (typeof REGISTRATION_MODES)[number]
 
 /**
+ * The oldest app worth running against this server. Raised by hand when a
+ * release fixes something a family would miss, so a server-only release nags
+ * nobody about an app update that does not exist.
+ */
+export const RECOMMENDED_APP_VERSION = "1.3.5"
+
+/**
  * Why an SOS was raised. A person pressing the button wants everyone they are
  * in a circle with. A crash prompt nobody answered is raised in the circles
  * that turned crash alerts on and in the one the request names, which the app

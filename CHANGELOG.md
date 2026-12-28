@@ -6,6 +6,48 @@ Notable changes to Hearth. The format is loosely
 
 ## [Unreleased]
 
+Fixes drawn from two months of one family's data, in which phones raised
+twenty crash alarms and all of them were false. Update the server first. It
+brings one migration. Trips missed since a phone was last on Live for hours
+are found again over the first hour or two, without a notification for each.
+
+### Added
+
+- A phone on an out of date app is sent one notification to update, the You
+  screen says so from the next app on, and the admin portal marks it.
+
+### Changed
+
+- An alert a phone raises by itself says "Possible crash" rather than "SOS".
+  While it stays open the person is asked now and then whether they are okay.
+- A crash alert closes by itself once the person is plainly back to normal,
+  walking about away from where it happened or arriving at a saved place and staying, and
+  the family is told. Being driven somewhere doesn't close it, since an
+  ambulance does that, and neither does silence.
+- "Are you okay?" rings on the lock screen about every 15 seconds for the
+  minute it waits, not once. "Alert my circle now" goes out as the person's
+  own SOS rather than the phone's guess.
+- A crash alarm from an app older than 1.3.3, which never asked the GPS, is
+  checked against it by the server. Where fixes cover that moment and show no
+  car stopping dead, the family gets an ordinary "check on them" notification
+  instead of an alarm. Without such fixes the alarm goes out as before.
+- A parked Android phone with Battery Saver on has four hours, not 100
+  minutes, before the family hears it stopped reporting, unless its battery
+  was already low.
+
+### Fixed
+
+- Pressing SOS alerted nobody while an automatic crash alert was still open,
+  and a false one could stay open for weeks. A press now always rings the
+  whole family, and so does a second crash. The button could not be pressed
+  over a crash alert in the app either, so phones need this update for it.
+- No trip was recorded again once a phone had been on Live for about an hour
+  and a half, because the fixes it re-read filled the page. Trips no vehicle
+  could have made are left out too.
+- Crash detection could take a phone dropped just after parking for a crash,
+  when the last GPS speed was from seconds earlier and the car had braked to
+  a stop since. It also takes the question back when the person walks away.
+
 ## [1.3.5] - 2026-11-01
 
 ### Fixed

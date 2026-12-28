@@ -136,6 +136,15 @@ export const IMPACT = {
   /** The GPS speed has to be this recent, measured back from the peak. */
   drivingLookbackMs: 15_000,
   /**
+   * Drive fixes come every five seconds, so the last speed can be from well
+   * before the jolt, and a car that was braking then may have parked since.
+   * It has to have come to rest, at the braking the fixes show, at least this
+   * long before the jolt. A driver who slows for a junction and is then hit
+   * was still moving, and a crash missed costs more than a false alarm.
+   */
+  stoppedBeforeMs: 1000,
+  brakingLookbackMs: 6000,
+  /**
    * A fix this fast after the peak is a vehicle that drove on, and a crashed
    * one does not. Counted from a few seconds on, past the impact itself.
    */
@@ -263,16 +272,18 @@ export function detectDriveEvent(
   )
   const rotation = Math.max(0, ...impactSlice.map((sample) => sample.rotationRps ?? 0))
   const pressureJumpHpa = pressureJump(ordered, peak.t)
+  // An airbag goes off in a car that was hit, whatever the brakes were doing.
+  const airbag = pressureJumpHpa !== null && pressureJumpHpa >= IMPACT.pressureJumpHpa
+  if (!airbag && hadParked(readings, peak.t)) return { kind: "none" }
 
   // A phone loose enough to spike at impactG is loose enough to tumble, and a
   // tumble spins several times faster than any car, so on a slow vehicle the
   // rotation channel is the spike itself wearing a second hat.
   const couldHaveSpun = (atImpact?.speedMps ?? atSpeed.speedMps) >= IMPACT.spinSpeedMps
 
-  const corroborations = [
-    couldHaveSpun && rotation >= IMPACT.rotationRps,
-    pressureJumpHpa !== null && pressureJumpHpa >= IMPACT.pressureJumpHpa,
-  ].filter(Boolean).length
+  const corroborations = [couldHaveSpun && rotation >= IMPACT.rotationRps, airbag].filter(
+    Boolean,
+  ).length
 
   if (corroborations < IMPACT.requiredCorroborations) return { kind: "none" }
 
@@ -287,6 +298,25 @@ export function detectDriveEvent(
     speedBeforeMps: atSpeed.speedMps,
     speedBeforeAgeMs: peak.t - atSpeed.t,
   }
+}
+
+/**
+ * Whether the braking the last fixes show had the car at rest before the
+ * jolt. Read from the fixes themselves, since the samples carry a fix's speed
+ * for seconds after it and make it look newer than it is.
+ */
+function hadParked(readings: SpeedReading[], peakAt: number): boolean {
+  const fixes = readings
+    .filter((r) => r.t <= peakAt && (r.accuracyMeters ?? 0) <= IMPACT.speedAccuracyMeters)
+    .sort((a, b) => a.t - b.t)
+  const last = fixes[fixes.length - 1]
+  if (!last) return false
+  const earlier = fixes.find(
+    (r) => last.t - r.t >= 1000 && last.t - r.t <= IMPACT.brakingLookbackMs,
+  )
+  if (!earlier || earlier.speedMps <= last.speedMps) return false
+  const brakingPerMs = (earlier.speedMps - last.speedMps) / (last.t - earlier.t)
+  return last.t + last.speedMps / brakingPerMs <= peakAt - IMPACT.stoppedBeforeMs
 }
 
 /**

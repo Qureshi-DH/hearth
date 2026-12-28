@@ -373,6 +373,9 @@ const en = {
     title: "SOS",
     holdToSend: "Hold to send SOS",
     sent: "SOS sent to your circle",
+    crashSent: "Your phone reported a possible crash",
+    crashActive: "{{name}} may have been in a crash",
+    crashMine: "Your phone reported a possible crash",
     sentBody: "Everyone alerted can follow your exact location live until you say you're safe.",
     sentBodySharingOff:
       "Share my location is off on this phone, so your circles only see where you were last.",
@@ -531,6 +534,7 @@ const en = {
     setupBody: "Your server delivers alerts via {{provider}}.",
     none: "This server has no push transport configured. Hearth can only ring for an SOS or a possible crash while it is open or still connected in the background. Everything else waits until you open the app.",
     sosAlertTitle: "SOS from {{name}}",
+    crashAlertTitle: "Possible crash: {{name}}",
     sosAlertBody: "Tap to see their location.",
     someone: "Someone",
     ntfyTitle: "Set up ntfy",
@@ -606,6 +610,9 @@ const en = {
     passwordChanged: "Password changed. Other devices were signed out.",
     server: "Server",
     version: "Version",
+    updateAvailable: "Update available",
+    updateAvailableHint:
+      "This version of Hearth is out of date. Get the new one wherever you got it.",
     admin: "Server admin",
     tracking: "Tracking status",
     trackingActive: "Background updates on",

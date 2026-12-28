@@ -124,6 +124,10 @@ const AppStack = () => {
       if (!navigationRef.isReady()) return
       if (target.type === "sos_started" && target.circleId) {
         navigationRef.navigate("Main", { screen: "Map" })
+      } else if (target.type === "sos_reminder" && target.circleId) {
+        navigationRef.navigate("Sos", { circleId: target.circleId })
+      } else if (target.type === "update_app") {
+        navigationRef.navigate("Main", { screen: "You" })
       } else if (
         (target.type === "place_arrive" || target.type === "place_leave") &&
         target.circleId &&

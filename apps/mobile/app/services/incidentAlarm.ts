@@ -1,6 +1,12 @@
 import { AppState, Platform } from "react-native"
 import * as Notifications from "expo-notifications"
-import { IMPACT, type Circle, type DriveEvent, type LocationFixInput } from "@hearth/shared"
+import {
+  haversineMeters,
+  IMPACT,
+  type Circle,
+  type DriveEvent,
+  type LocationFixInput,
+} from "@hearth/shared"
 
 import { queryKeys } from "@/hooks/queryKeys"
 import { translate } from "@/i18n/translate"
@@ -56,6 +62,13 @@ export const INCIDENT_FORGET_MS = 60 * 60_000
  */
 const RETRY_AFTER_MS = [15_000, 30_000, 60_000, 120_000]
 
+/**
+ * One sound is easy to miss from a pocket, and nobody answered a single one of
+ * the false alarms a family's phones raised in two months. The question rings
+ * again this often until it is answered or the time is up.
+ */
+const SOUND_AGAIN_MS = 15_000
+
 export const INCIDENT_NOTIFICATION_ID = "hearth-incident"
 const INCIDENT_CATEGORY = "hearth-incident"
 export const INCIDENT_OK_ACTION = "incident-ok"
@@ -100,13 +113,48 @@ export async function raiseIncident(
  */
 const DROVE_ON_AFTER_MS = 5_000
 
+/**
+ * Somebody who gets out and walks off is not the person the alert is for. It
+ * takes a run of fixes at walking pace, each further off than the last, and
+ * ground covered beyond what the fixes themselves doubt. One stray fix from a
+ * wreck lying still must never call the alert off.
+ */
+const WALKED_AWAY_METERS = 40
+const WALKING_ACCURACY_METERS = 20
+const WALKING_MIN_MPS = 0.7
+const WALKING_MAX_MPS = 2.5
+const WALKING_FIXES = 3
+
 export function noteIncidentFix(fix: LocationFixInput): void {
   const pending = useIncidentStore.getState().pending
   if (!pending || pending.escalatedAt != null) return
-  if (fix.speedMps == null || fix.speedMps < IMPACT.droveOnSpeedMps) return
-  if (fix.accuracyMeters != null && fix.accuracyMeters > IMPACT.speedAccuracyMeters) return
   if (Date.parse(fix.recordedAt) - pending.detectedAt < DROVE_ON_AFTER_MS) return
-  void finish("drove on")
+  const accuracy = fix.accuracyMeters ?? null
+  if (
+    fix.speedMps != null &&
+    fix.speedMps >= IMPACT.droveOnSpeedMps &&
+    (accuracy == null || accuracy <= IMPACT.speedAccuracyMeters)
+  ) {
+    void finish("drove on")
+    return
+  }
+  if (accuracy == null || accuracy > WALKING_ACCURACY_METERS) return
+  const origin = pending.origin
+  if (!origin) {
+    useIncidentStore
+      .getState()
+      .update({ origin: { lat: fix.lat, lon: fix.lon, accuracy, meters: 0, steps: 0 } })
+    return
+  }
+  const meters = haversineMeters(origin, fix)
+  const onFoot =
+    fix.speedMps != null && fix.speedMps >= WALKING_MIN_MPS && fix.speedMps <= WALKING_MAX_MPS
+  const steps = onFoot && meters > origin.meters ? origin.steps + 1 : 0
+  if (steps >= WALKING_FIXES && meters - origin.accuracy - accuracy >= WALKED_AWAY_METERS) {
+    void finish("walked on")
+    return
+  }
+  useIncidentStore.getState().update({ origin: { ...origin, meters, steps } })
 }
 
 let sending: Promise<void> | null = null
@@ -145,7 +193,11 @@ export function checkIncident({ online = false }: { online?: boolean } = {}): Pr
 export function escalateIncident(): Promise<void> {
   const pending = useIncidentStore.getState().pending
   if (!pending) return Promise.resolve()
-  if (pending.escalatedAt == null) useIncidentStore.getState().update({ escalatedAt: Date.now() })
+  // Asked for by a person, so it goes out as their SOS and not as the phone's
+  // guess, which the server may doubt, close again or hold to an earlier one.
+  useIncidentStore
+    .getState()
+    .update({ asked: true, escalatedAt: pending.escalatedAt ?? Date.now() })
   return sending ?? send()
 }
 
@@ -230,7 +282,11 @@ async function attempt(): Promise<void> {
     // The fix can take half a minute and the lookup a round trip, and "I'm
     // okay" may have been the answer in the meantime.
     if (useIncidentStore.getState().pending?.detectedAt !== pending.detectedAt) return
-    await endpoints.safety.raiseSos(circleId, translate("incident:autoNote"), "incident")
+    if (useIncidentStore.getState().pending?.asked) {
+      await endpoints.safety.raiseSos(circleId, null, "sos")
+    } else {
+      await endpoints.safety.raiseSos(circleId, translate("incident:autoNote"), "incident")
+    }
   } catch (error) {
     // An older server answers 409 for a circle where this person already has
     // an alert open, and that circle has been told.
@@ -345,10 +401,14 @@ async function ensureCategory(): Promise<void> {
  */
 async function showNotice(kind: IncidentNotice): Promise<void> {
   const pending = useIncidentStore.getState().pending
-  if (!pending || pending.notice === kind) return
+  if (!pending) return
+  const now = Date.now()
+  const again =
+    kind === "countdown" && pending.soundedAt != null && now - pending.soundedAt >= SOUND_AGAIN_MS
+  if (pending.notice === kind && !again) return
   // In front, the prompt is the alarm. One already posted is still kept true.
   if (AppState.currentState === "active" && !pending.notice) return
-  useIncidentStore.getState().update({ notice: kind })
+  useIncidentStore.getState().update({ notice: kind, soundedAt: now })
   // An answer can land during either await, and a notice posted after it
   // would stand with no incident behind it.
   const current = () => useIncidentStore.getState().pending?.detectedAt === pending.detectedAt

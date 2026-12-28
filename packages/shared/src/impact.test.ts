@@ -559,4 +559,54 @@ describe("detectDriveEvent", () => {
     const loose = [{ t: 3000, speedMps: 22, accuracyMeters: 300 }]
     expect(detectDriveEvent(unlabelledCrash(19, ROAD_G), loose).kind).toBe("none")
   })
+
+  /** The crash above with each sample carrying the last fix's speed for 3 s, as the phone stamps it. */
+  const stamped = (samples: DriveSample[], fixes: { t: number; speedMps: number }[]) =>
+    samples.map((sample) => {
+      const fix = fixes.filter((f) => f.t <= sample.t && sample.t - f.t <= 3000).at(-1)
+      return fix ? { ...sample, speedMps: fix.speedMps } : sample
+    })
+  const PEAK = unlabelledCrash(17, ROAD_G).reduce((a, b) => (b.accelG > a.accelG ? b : a)).t
+  const judge = (fixes: { t: number; speedMps: number }[], pressure = 0) => {
+    const samples = unlabelledCrash(17, ROAD_G).map((s) => ({
+      ...s,
+      pressure: s.t >= PEAK ? 1013 + pressure : 1013,
+    }))
+    return [
+      detectDriveEvent(samples, fixes).kind,
+      detectDriveEvent(stamped(samples, fixes), fixes).kind,
+    ]
+  }
+
+  it("ignores a jolt once the car had braked to a stop, stamped samples or not", () => {
+    const parking = [
+      { t: PEAK - 11_000, speedMps: 17 },
+      { t: PEAK - 6000, speedMps: 8.5 },
+    ]
+    expect(judge(parking)).toEqual(["none", "none"])
+  })
+
+  it("still reports a car hit while slowing for a junction", () => {
+    for (const [from, to, age] of [
+      [20, 10, 4000],
+      [14, 8.5, 4900],
+      [25, 14, 4900],
+      [17, 16.5, 4900],
+    ] as const) {
+      expect(
+        judge([
+          { t: PEAK - age - 5000, speedMps: from },
+          { t: PEAK - age, speedMps: to },
+        ]),
+      ).toEqual(["possibleImpact", "possibleImpact"])
+    }
+  })
+
+  it("believes an airbag over the brakes", () => {
+    const parking = [
+      { t: PEAK - 11_000, speedMps: 17 },
+      { t: PEAK - 6000, speedMps: 8.5 },
+    ]
+    expect(judge(parking, 1.3)[0]).toBe("possibleImpact")
+  })
 })

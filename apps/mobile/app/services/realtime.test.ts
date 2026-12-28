@@ -505,6 +505,16 @@ describe("an alert over the socket on a server without push", () => {
     expect(mockDismiss).toHaveBeenCalledWith(request!.identifier)
   })
 
+  it("swaps a crash alert for the SOS its person then presses", () => {
+    const crash = sos("a9", sam, "c1", "2026-02-02T09:00:00.000Z")
+    const press = sos("a10", sam, "c1", "2026-02-02T09:05:00.000Z")
+    sockets[0]!.receive({ ...crash, alert: { ...crash.alert, reason: "incident" } })
+    const [first] = scheduled()
+    sockets[0]!.receive({ ...press, alert: { ...press.alert, reason: "sos" } })
+    expect(scheduled()).toHaveLength(2)
+    expect(mockDismiss).toHaveBeenCalledWith(first!.identifier)
+  })
+
   it("takes the SOS away again once it is resolved", () => {
     sockets[0]!.receive(sos("a6"))
     const [request] = scheduled()

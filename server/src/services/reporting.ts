@@ -145,6 +145,25 @@ export const inACircle = sql`exists (
 export const PARKED_ANDROID_OFFLINE_MS = 100 * 60 * 1000
 
 /**
+ * Battery Saver holds back the asks themselves, and one family's phone with it
+ * on set off two offline alerts in three nights and came back by itself. At
+ * four hours its December alerts drop from 43 to 17.
+ */
+export const SAVER_ANDROID_OFFLINE_MS = 4 * 60 * 60 * 1000
+
+/** Low enough to have run out inside the longer wait. */
+const LOW_ENOUGH_TO_DIE = DEFAULTS.lowBatteryThreshold
+
+// A phone running out turns Battery Saver on by itself, and that one has died.
+const savingPower = sql`(
+  coalesce(${userPresence.health}->>'lowPowerMode' = 'true', false)
+  and not (
+    coalesce(${userPresence.batteryLevel}, 1) <= ${LOW_ENOUGH_TO_DIE}
+    and coalesce(${userPresence.isCharging}, false) = false
+  )
+)`
+
+/**
  * Every phone the account is signed in on runs Android. An iPhone among
  * them may be the one doing the reporting, and its asks are the ones iOS
  * holds back, so it keeps the night.
@@ -174,7 +193,9 @@ export function silentPastCutoff(now: Date) {
   const cutoff = new Date(now.getTime() - DEFAULTS.offlineAfterSeconds * 1000)
   const parkedCutoff = new Date(now.getTime() - DEFAULTS.parkedOfflineAfterSeconds * 1000)
   const parkedAndroidCutoff = new Date(now.getTime() - PARKED_ANDROID_OFFLINE_MS)
+  const saverCutoff = new Date(now.getTime() - SAVER_ANDROID_OFFLINE_MS)
   return sql`${heardAt} < (case
+    when ${parked} and ${androidOnly} and ${savingPower} then ${saverCutoff.toISOString()}::timestamptz
     when ${parked} and ${androidOnly} then ${parkedAndroidCutoff.toISOString()}::timestamptz
     when ${parked} then ${parkedCutoff.toISOString()}::timestamptz
     else ${cutoff.toISOString()}::timestamptz end)`

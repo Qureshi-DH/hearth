@@ -173,6 +173,7 @@ reports only when the OS gets round to running the app's background task, see
 A phone whose last fix said it was still, or that is at a named place, is
 expected to be quiet, so the server calls it offline only after twelve hours of
 silence. An account signed in only on Android phones gets about 100 minutes,
+or four hours with Battery Saver on,
 since Android answers a ping even from Doze. A phone last seen moving is
 reported after an hour. Where the server can push, it also waits until three
 pings have gone unanswered. A phone that has told the server why it cannot

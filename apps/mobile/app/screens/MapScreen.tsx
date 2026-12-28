@@ -685,8 +685,8 @@ export const MapScreen: FC<MainTabScreenProps<"Map">> = ({ navigation }) => {
               <Ionicons name="alert-circle" size={18} color="#FFFFFF" />
               <Text size="xs" weight="semiBold" style={{ color: "#FFFFFF", flex: 1 }}>
                 {activeSos[0]!.user.id === me?.id
-                  ? `${translate("sos:mine")} · ${translate("sos:mineBody")}`
-                  : `${translate("sos:active", { name: activeSos[0]!.user.displayName })} · ${translate("sos:activeBody")}`}
+                  ? `${translate(activeSos[0]!.reason === "incident" ? "sos:crashMine" : "sos:mine")} · ${translate("sos:mineBody")}`
+                  : `${translate(activeSos[0]!.reason === "incident" ? "sos:crashActive" : "sos:active", { name: activeSos[0]!.user.displayName })} · ${translate("sos:activeBody")}`}
               </Text>
             </View>
           </Pressable>
