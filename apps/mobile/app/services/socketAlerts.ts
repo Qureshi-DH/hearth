@@ -22,6 +22,8 @@ import { usePushStore } from "@/stores/push"
 const rung = new Map<string, string>()
 /** Each SOS alert heard, to the press it belongs to. */
 const pressOf = new Map<string, string>()
+/** Those of them a phone raised by itself, over a possible crash. */
+const crashPresses = new Set<string>()
 const RUNG_CAP = 200
 
 function pushWillNotArrive(): boolean {
@@ -48,11 +50,16 @@ async function ringForSos(alert: SosAlert): Promise<void> {
   const press = `${alert.user.id}@${alert.startedAt}`
   // An SOS pressed over a crash alert replaces it on the server without an
   // all clear, so the notification it left has to go here.
-  for (const [id, earlier] of [...pressOf]) {
-    if (earlier === press || !earlier.startsWith(`${alert.user.id}@`)) continue
-    pressOf.delete(id)
-    const shown = rung.get(earlier)
-    if (shown) void Notifications.dismissNotificationAsync(shown).catch(() => {})
+  if (alert.reason === "sos") {
+    for (const [id, earlier] of [...pressOf]) {
+      if (!crashPresses.has(earlier) || !earlier.startsWith(`${alert.user.id}@`)) continue
+      pressOf.delete(id)
+      crashPresses.delete(earlier)
+      const shown = rung.get(earlier)
+      if (shown) void Notifications.dismissNotificationAsync(shown).catch(() => {})
+    }
+  } else if (alert.reason === "incident") {
+    crashPresses.add(press)
   }
   remember(pressOf, alert.id, press)
   await ring(press, `sos-${alert.user.id}-${Date.parse(alert.startedAt)}`, {
