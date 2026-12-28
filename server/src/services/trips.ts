@@ -48,6 +48,17 @@ import { preciseStretch } from "./presence"
 const MAX_POINTS_PER_PASS = 5000
 
 /**
+ * The most the lookback may add to a page. A phone on Live all day by the
+ * watermark leaves some twenty thousand fixes in it, and two such phones on
+ * one account twice that. Past this the lookback is skipped for the pass
+ * rather than allowed to hold the watermark still.
+ */
+const MAX_LOOKBACK_POINTS = 60_000
+
+/** Faster than an airliner on average. The fixes jumped, the person did not. */
+const MAX_AVERAGE_MPS = 300
+
+/**
  * How far behind the watermark every pass re-reads. A device that lost signal
  * uploads its backlog long after the other devices on the account have pushed
  * the watermark past it, and the watermark only ever moves forward, so without
@@ -256,7 +267,17 @@ export async function detectTripsForUser(
     .limit(1)
 
   const since = presence?.processedUntil ?? new Date(0)
-  const scanFrom = await scanFloor(db, userId, since, now)
+  // Everything the page re-reads from behind the watermark comes on top of its
+  // limit. Counted inside it, a phone that had been on Live filled the page
+  // with fixes already judged, the watermark never moved, and the account's
+  // trips stopped for good.
+  let scanFrom = await scanFloor(db, userId, since, now)
+  let behind = await unfiledBetween(db, userId, scanFrom, since)
+  if (behind > MAX_LOOKBACK_POINTS) {
+    scanFrom = since
+    behind = 0
+  }
+  const pageSize = MAX_POINTS_PER_PASS + behind
 
   const rows = await db
     .select(candidateColumns)
@@ -272,7 +293,7 @@ export async function detectTripsForUser(
       ),
     )
     .orderBy(asc(locationPoints.recordedAt))
-    .limit(MAX_POINTS_PER_PASS)
+    .limit(pageSize)
 
   if (rows.length === 0) return 0
 
@@ -281,7 +302,7 @@ export async function detectTripsForUser(
   // it regardless: a run longer than one page would otherwise never close, the
   // watermark would never move, and this user's trips would stop for good. The
   // continuation joins the same trip on the next pass.
-  const truncated = rows.length === MAX_POINTS_PER_PASS
+  const truncated = rows.length === pageSize
 
   // Silence between two fixes is a stop only if the phone was where it had
   // been. A fix at the door and the next, ten minutes later, a kilometre
@@ -410,6 +431,33 @@ async function scanFloor(db: Database, userId: string, since: Date, now: Date): 
   if (!late) return floor
   // The scan's lower bound is exclusive, so step back off the fix itself.
   return new Date(late.recordedAt.getTime() - 1)
+}
+
+/** Fixes a pass would read again from behind the watermark, counted no further than it matters. */
+async function unfiledBetween(
+  db: Database,
+  userId: string,
+  after: Date,
+  until: Date,
+): Promise<number> {
+  if (after >= until) return 0
+  const unfiled = db
+    .select({ id: locationPoints.id })
+    .from(locationPoints)
+    .where(
+      and(
+        eq(locationPoints.userId, userId),
+        gt(locationPoints.recordedAt, after),
+        lte(locationPoints.recordedAt, until),
+        isNull(locationPoints.tripId),
+        notHeartbeat(),
+        notCoarse(),
+      ),
+    )
+    .limit(MAX_LOOKBACK_POINTS + 1)
+    .as("unfiled")
+  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(unfiled)
+  return row?.count ?? 0
 }
 
 /** A run of fixes and whether the rows themselves show it ended. */
@@ -652,6 +700,7 @@ async function persistSegment(
 
   const durationSeconds = (columns.endedAt.getTime() - columns.startedAt.getTime()) / 1000
   if (durationSeconds < DEFAULTS.tripMinDurationSeconds) return "refused"
+  if (columns.distanceMeters / durationSeconds > MAX_AVERAGE_MPS) return "refused"
 
   // The length rules keep GPS drift around a house from becoming a trip. A
   // journey from one place the family named to another is what they named
@@ -936,7 +985,8 @@ async function announceTrip(db: Database, pass: Pass, columns: TripColumns): Pro
       summary,
       notify,
     })
-    pass.broadcasts.push({ circleId, event })
+    // A backlog can hold hundreds, and an open app has no use for a frame each.
+    if (fresh) pass.broadcasts.push({ circleId, event })
   }
 }
 
