@@ -1,3 +1,4 @@
+import { RECOMMENDED_APP_VERSION } from "@hearth/shared"
 import { sql } from "drizzle-orm"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 
@@ -39,7 +40,7 @@ const HOME = { lat: 51.5, lon: -2.6 }
 const MINUTE = 60_000
 type Registered = Awaited<ReturnType<typeof registerUser>>
 
-async function family(appVersion = "1.3.5") {
+async function family(appVersion: string = RECOMMENDED_APP_VERSION) {
   const mum = await registerUser(ctx.app, { displayName: "Mum" })
   const circle = await createCircle(ctx.app, mum.headers)
   const sam = await registerUser(ctx.app, { displayName: "Sam" })
@@ -358,7 +359,7 @@ describe("phones on an old app", () => {
   })
 
   it("does not ask one that is up to date", async () => {
-    await family("1.3.5")
+    await family(RECOMMENDED_APP_VERSION)
     expect(await askToUpdate(getDb())).toBe(0)
   })
 })

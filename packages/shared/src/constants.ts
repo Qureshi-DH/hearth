@@ -162,7 +162,7 @@ export type RegistrationMode = (typeof REGISTRATION_MODES)[number]
  * release fixes something a family would miss, so a server-only release nags
  * nobody about an app update that does not exist.
  */
-export const RECOMMENDED_APP_VERSION = "1.3.5"
+export const RECOMMENDED_APP_VERSION = "1.3.6"
 
 /**
  * Why an SOS was raised. A person pressing the button wants everyone they are

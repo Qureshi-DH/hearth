@@ -175,7 +175,7 @@ export const YouScreen: FC<MainTabScreenProps<"You">> = ({ navigation }) => {
     ])
   }
 
-  const version = Constants.expoConfig?.version ?? "1.3.5"
+  const version = Constants.expoConfig?.version ?? "1.3.6"
   const outdated =
     serverInfo?.recommendedAppVersion != null &&
     versionBefore(version, serverInfo.recommendedAppVersion)
