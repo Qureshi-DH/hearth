@@ -6,6 +6,8 @@ Notable changes to Hearth. The format is loosely
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-12-31
+
 Fixes drawn from two months of one family's data, in which phones raised
 twenty crash alarms and all of them were false. Update the server first. It
 brings one migration. Trips missed since a phone was last on Live for hours
@@ -1825,7 +1827,8 @@ security audit and there are no store builds yet.
   trusting the token
 - Push payloads never carry coordinates
 
-[Unreleased]: https://github.com/Qureshi-DH/hearth/compare/v1.3.5...HEAD
+[Unreleased]: https://github.com/Qureshi-DH/hearth/compare/v1.3.6...HEAD
+[1.3.6]: https://github.com/Qureshi-DH/hearth/compare/v1.3.5...v1.3.6
 [1.3.5]: https://github.com/Qureshi-DH/hearth/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/Qureshi-DH/hearth/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/Qureshi-DH/hearth/compare/v1.3.2...v1.3.3
